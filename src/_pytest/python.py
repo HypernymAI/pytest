@@ -639,13 +639,13 @@ class Package(Module):
         return path in self.session._initialpaths
 
     def collect(self):
-        self._mount_obj_if_needed()
         this_path = self.fspath.dirpath()
         init_module = this_path.join("__init__.py")
+        result = []
         if init_module.check(file=1) and path_matches_patterns(
             init_module, self.config.getini("python_files")
         ):
-            yield Module(init_module, self)
+            result.append(Module(init_module, self))
         pkg_prefixes = set()
         for path in this_path.visit(rec=self._recurse, bf=True, sort=True):
             # We will visit our own __init__.py file, in which case we skip it.
@@ -662,12 +662,20 @@ class Package(Module):
                 continue
 
             if is_file:
-                yield from self._collectfile(path)
+                result.extend(self._collectfile(path))
             elif not path.isdir():
                 # Broken symlink or invalid/missing file.
                 continue
             elif path.join("__init__.py").check(file=1):
                 pkg_prefixes.add(path)
+
+        # Only import __init__.py if this package actually has items to
+        # collect, to avoid importing __init__.py files from non-test
+        # directories that happen to be under the rootdir (#6197).
+        if result:
+            self._mount_obj_if_needed()
+
+        return result
 
 
 def _call_with_optional_argument(func, arg):
